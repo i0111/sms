@@ -21,7 +21,7 @@ h1{font-size:1.3rem;margin:6px 0 2px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
 .card h2{font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:0 0 8px;font-weight:600}
 label.lbl{display:block;font-size:.9rem;margin-bottom:4px}
-select,textarea,input[type=file]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px}
+select,textarea,input[type=file],input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px}
 textarea{resize:vertical;min-height:70px}
 button,.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 12px;text-decoration:none;display:inline-block}
 button.pri,.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
@@ -58,12 +58,14 @@ tr.sel td{background:color-mix(in srgb,var(--acc) 10%,transparent)}
   <div class="banner"><h1>Veli SMS Bilgilendirme Sistemi</h1></div>
 
   <div id="adimBar"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div id="adimBilgi" style="margin-bottom:0"></div><button class="pri anaBtn hide" id="anaUst">🏠 Ana sayfa</button></div><div id="noktalar" style="margin-top:6px"></div></div>
+  <p class="bad hide" id="sayacUyari" role="status" style="margin:0 0 10px;font-weight:600"></p>
   <section class="card">
     <h2>1 · Öğrenci-Veli listesi</h2>
     <div class="row" style="margin-bottom:10px"><a class="btn pri" id="indir" target="_blank" rel="noopener" href="https://drive.usercontent.google.com/download?id=1n-oEDZtGokiTqG2D83QNITPuweKyMkIW&export=download&confirm=t">Listeyi indir</a></div>
     <label class="lbl" for="dosya">Listeyi seçin</label>
     <input type="file" id="dosya" accept=".xlsx,.xls,.csv">
     <p class="note" id="durum"></p>
+    <div class="row hide" id="kodSatir" style="margin-top:10px"><input type="text" id="kod" aria-label="Ortak sayaç kodu" placeholder="Ortak sayaç kodu" autocomplete="off" autocapitalize="off" style="flex:1 1 160px;width:auto"><button class="pri" id="kodKaydet">Kaydet</button></div>
   </section>
 
   <section class="card" id="sinifKart">
@@ -156,9 +158,73 @@ body.onayAcik main{padding-bottom:170px}
   function sayacOku(){try{return JSON.parse(localStorage.getItem(DEPO)||'{}')||{}}catch(e){return {}}}
   function sayacYaz(o){try{localStorage.setItem(DEPO,JSON.stringify(o))}catch(e){}}
   var sayac=sayacOku();
-  var BEK='veliSmsBekleyen', bekleyenN=1;
+  var BEK='veliSmsBekleyen', bekleyenN=1, bekleyenMod='artir';
   function bekYaz(o){try{if(o)localStorage.setItem(BEK,JSON.stringify(o));else localStorage.removeItem(BEK)}catch(e){}}
   function bekOku(){try{return JSON.parse(localStorage.getItem(BEK)||'null')}catch(e){return null}}
+
+  // ---- Ortak sayaç (Google Apps Script + E-Tablo) ----
+  var SAYAC_URL='https://script.google.com/macros/s/AKfycbx4PHkmE0CYFlnH8--nnHyv-v9fKcHmUy4xmidk4yPQDRywqRn7n96vo2wG_P7RSJm5GQ/exec';   // Apps Script web uygulaması adresi; boşsa sayaç yalnızca bu telefonda tutulur
+  var KOD_DEPO='veliSmsKod', KUYRUK_DEPO='veliSmsKuyruk', ortak=SAYAC_URL?'bekliyor':'yok', bosaltiyor=null;
+  function depoOku(a){try{return localStorage.getItem(a)||''}catch(e){return ''}}
+  function depoYaz(a,v){try{if(v)localStorage.setItem(a,v);else localStorage.removeItem(a)}catch(e){}}
+  function kodOku(){return depoOku(KOD_DEPO)}
+  function kuyrukOku(){try{return JSON.parse(depoOku(KUYRUK_DEPO)||'[]')||[]}catch(e){return []}}
+  function kuyrukYaz(q){depoYaz(KUYRUK_DEPO,q.length?JSON.stringify(q):'')}
+  function rastgele(){return Date.now().toString(36)+Math.random().toString(36).slice(2,10)}
+  function uygula(m,op){ if(op.islem==='ayarla') m[op.key]=op.n; else m[op.key]=(m[op.key]||0)+1; }
+  function esit(a,b){var ka=Object.keys(a);if(ka.length!==Object.keys(b).length)return false;for(var i=0;i<ka.length;i++)if(a[ka[i]]!==b[ka[i]])return false;return true}
+  try{ var hm=/[#&]kod=([^&]+)/.exec(location.hash); if(hm){ depoYaz(KOD_DEPO,decodeURIComponent(hm[1])); history.replaceState(null,'',location.pathname+location.search); } }catch(e){}
+  function api(p){
+    var q=Object.keys(p).map(function(a){return a+'='+encodeURIComponent(p[a])}).join('&');
+    var ac=window.AbortController?new AbortController():null, t=ac?setTimeout(function(){ac.abort()},15000):null;
+    return fetch(SAYAC_URL+(SAYAC_URL.indexOf('?')<0?'?':'&')+q,{cache:'no-store',signal:ac?ac.signal:undefined})
+      .then(function(r){return r.json()})
+      .then(function(j){clearTimeout(t);return j},function(e){clearTimeout(t);throw e});
+  }
+  function ortakDurum(d){
+    ortak=d;
+    $('kodSatir').classList.toggle('hide',!(SAYAC_URL&&(d==='kod'||!kodOku())));
+    var u=$('sayacUyari');
+    if(d==='hata'){u.textContent='⚠ Ortak sayaca ulaşılamıyor. Sayılar bu telefondaki kayda göre; bağlantı gelince otomatik eşitlenir.';u.classList.remove('hide')}
+    else if(d==='kod'){u.textContent='⚠ Ortak sayaç kodu girilmemiş ya da hatalı.';u.classList.remove('hide')}
+    else u.classList.add('hide');
+  }
+  function kuyrukBosalt(){
+    if(!SAYAC_URL||!kodOku()) return Promise.resolve();
+    if(bosaltiyor) return bosaltiyor;
+    function sonraki(){
+      var q=kuyrukOku(); if(!q.length) return Promise.resolve();
+      var op=q[0];
+      return api({islem:op.islem,kod:kodOku(),key:op.key,n:op.n||0,rid:op.rid}).then(function(j){
+        if(j&&j.ok){
+          kuyrukYaz(kuyrukOku().filter(function(x){return x.rid!==op.rid}));
+          if(op.islem==='artir'&&!j.tekrar&&typeof j.sayi==='number'&&typeof op.beklenen==='number'&&j.sayi!==op.beklenen){
+            var kk=(siniflar[aktif]||[]).filter(function(x){return x.key===op.key})[0];
+            $('kmsg').textContent='Dikkat: '+(kk?kk.ogr+' için ':'Bir öğrenci için ')+'bu sırada başka biri de SMS göndermiş. Toplam: '+j.sayi+' SMS.';
+          }
+          return sonraki();
+        }
+        ortakDurum(j&&j.hata==='kod'?'kod':'hata');
+      });
+    }
+    bosaltiyor=sonraki().catch(function(){ortakDurum('hata')}).then(function(){bosaltiyor=null});
+    return bosaltiyor;
+  }
+  function yukle(){
+    if(!SAYAC_URL) return Promise.resolve();
+    if(!kodOku()){ortakDurum('kod');return Promise.resolve()}
+    return kuyrukBosalt().then(function(){
+      return api({islem:'oku',kod:kodOku()});
+    }).then(function(j){
+      if(!j||!j.ok){ortakDurum(j&&j.hata==='kod'?'kod':'hata');return}
+      var yeni={}; Object.keys(j.sayac||{}).forEach(function(a){yeni[a]=j.sayac[a]});
+      kuyrukOku().forEach(function(op){uygula(yeni,op)});   // henüz gönderilemeyenler üstüne eklenir
+      var degisti=!esit(yeni,sayac);
+      sayac=yeni; sayacYaz(sayac);
+      ortakDurum('tamam');
+      if(degisti){ (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); }
+    }).catch(function(){ortakDurum('hata')});
+  }
   function anahtar(ad,k){
     var t=(ad+'|'+k.ogr+'|'+(k.no||k.iletisim)).toLowerCase(),h=5381,g=0;
     for(var i=0;i<t.length;i++){var c=t.charCodeAt(i);h=((h<<5)+h+c)|0;g=(c+(g<<6)+(g<<16)-g)|0}
@@ -242,17 +308,18 @@ body.onayAcik main{padding-bottom:170px}
     $('tabloKart').classList.remove('hide');
     yenile();
     bekGeriYukle();
+    yukle();
   }
 
   // Sayfa yenilenir ya da kapanırsa bile, onaylanmamış son SMS için soruyu yeniden sorar
   function bekGeriYukle(){
     var p=bekOku(); if(!p||bekleyen!==null) return;
     var d=siniflar[aktif]||[];
-    for(var i=0;i<d.length;i++){ if(d[i].key===p.key){ bekleyen=i; bekleyenN=(typeof p.n==='number')?p.n:1; onayGoster(); return; } }
+    for(var i=0;i<d.length;i++){ if(d[i].key===p.key){ bekleyen=i; bekleyenN=(typeof p.n==='number')?p.n:1; bekleyenMod=p.mod||'artir'; onayGoster(); return; } }
   }
   function bekleyenAyarla(x){
-    bekleyen=x.i; bekleyenN=mesajNo(x.k);
-    bekYaz({key:x.k.key,n:bekleyenN});
+    bekleyen=x.i; bekleyenN=mesajNo(x.k); bekleyenMod=x.k.zorla?'ayarla':'artir';
+    bekYaz({key:x.k.key,n:bekleyenN,mod:bekleyenMod});
     setTimeout(onayGoster,0); // onay çubuğu hemen hazır beklesin; dönüşte görünür olur
   }
 
@@ -310,6 +377,7 @@ body.onayAcik main{padding-bottom:170px}
     $('ileri').classList.toggle('hide',n===5);
     Array.prototype.forEach.call(document.querySelectorAll('.anaBtn'),function(b){b.classList.toggle('hide',n!==5)});
     $('sirada').classList.toggle('hide',n!==5);
+    if(n>=4&&aktif) yukle();
     $('navMsg').textContent='';
     window.scrollTo(0,0);
   }
@@ -333,9 +401,13 @@ body.onayAcik main{padding-bottom:170px}
   $('ozel').addEventListener('input',yenile);
   $('yontem').addEventListener('change',yenile);
   $('sifirla').addEventListener('click',function(){
-    if(!confirm('Tüm öğrencilerin SMS sayaçları sıfırlansın mı?')) return;
-    sayac={}; sayacYaz(sayac);
-    (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile();
+    var ortakMi=!!(SAYAC_URL&&kodOku());
+    if(!confirm(ortakMi?'Ortak sayaç TÜM öğretmenler için sıfırlanacak. Emin misiniz?':'Tüm öğrencilerin SMS sayaçları sıfırlansın mı?')) return;
+    function yerel(){ sayac={}; sayacYaz(sayac); kuyrukYaz([]); (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); }
+    if(!ortakMi){ yerel(); return; }
+    api({islem:'sifirla',kod:kodOku(),rid:rastgele()}).then(function(j){
+      if(j&&j.ok) yerel(); else alert('Ortak sayaç sıfırlanamadı.');
+    }).catch(function(){ alert('Ortak sayaç sıfırlanamadı: bağlantı yok.'); });
   });
   $('hepsi').addEventListener('change',function(){
     var d=siniflar[aktif]||[]; secili=new Set();
@@ -361,14 +433,21 @@ body.onayAcik main{padding-bottom:170px}
     if(dikkat===true&&Date.now()-sonTitresim>1500){ sonTitresim=Date.now(); try{ if(navigator.vibrate) navigator.vibrate(150) }catch(e){} }
   }
   function onayGizle(){ $('onay').classList.add('hide'); document.body.classList.remove('onayAcik'); }
-  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') onayGoster(true); });
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible'){ onayGoster(true); yukle(); } });
+  window.addEventListener('online',function(){ yukle(); });
   window.addEventListener('focus',function(){ onayGoster(true) });
   $('onayEvet').addEventListener('click',function(){
-    if(bekleyen!==null){ var kk=(siniflar[aktif]||[])[bekleyen]; if(kk){ if(bekleyenN){ sayac[kk.key]=bekleyenN; sayacYaz(sayac); } kk.zorla=null; rozetGuncelle(kk); } acildi.add(bekleyen); }
+    if(bekleyen!==null){ var kk=(siniflar[aktif]||[])[bekleyen]; if(kk){ if(bekleyenN){ var op={rid:rastgele(),islem:bekleyenMod,key:kk.key,n:bekleyenN,beklenen:bekleyenN}; uygula(sayac,op); sayacYaz(sayac); if(SAYAC_URL){ var kq=kuyrukOku(); kq.push(op); kuyrukYaz(kq); kuyrukBosalt().then(yukle); } } kk.zorla=null; rozetGuncelle(kk); } acildi.add(bekleyen); }
     bekleyen=null; bekYaz(null); onayGizle(); yenile(); siradaki();
   });
   $('onayHayir').addEventListener('click',function(){bekleyen=null; bekYaz(null); onayGizle(); yenile();});
   $('sirada').addEventListener('click',siradaki);
+  $('kodKaydet').addEventListener('click',function(){
+    var v=$('kod').value.trim(); if(!v) return;
+    depoYaz(KOD_DEPO,v); yukle().then(function(){ if(ortak==='tamam') $('kod').value=''; });
+  });
+  setInterval(function(){ if(document.visibilityState==='visible'&&adim>=4&&aktif) yukle(); },25000);
+  if(SAYAC_URL) yukle();
 })();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
