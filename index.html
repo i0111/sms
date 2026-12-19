@@ -175,17 +175,20 @@ body.onayAcik main{padding-bottom:170px}
   function esit(a,b){var ka=Object.keys(a);if(ka.length!==Object.keys(b).length)return false;for(var i=0;i<ka.length;i++)if(a[ka[i]]!==b[ka[i]])return false;return true}
   try{ var hm=/[#&]kod=([^&]+)/.exec(location.hash); if(hm){ depoYaz(KOD_DEPO,decodeURIComponent(hm[1])); history.replaceState(null,'',location.pathname+location.search); } }catch(e){}
   function api(p){
+    p._=Date.now();
     var q=Object.keys(p).map(function(a){return a+'='+encodeURIComponent(p[a])}).join('&');
     var ac=window.AbortController?new AbortController():null, t=ac?setTimeout(function(){ac.abort()},15000):null;
-    return fetch(SAYAC_URL+(SAYAC_URL.indexOf('?')<0?'?':'&')+q,{cache:'no-store',signal:ac?ac.signal:undefined})
-      .then(function(r){return r.json()})
+    return fetch(SAYAC_URL+(SAYAC_URL.indexOf('?')<0?'?':'&')+q,{signal:ac?ac.signal:undefined})
+      .then(function(r){return r.json().catch(function(){throw new Error('json')})},
+            function(e){throw new Error(e&&e.name==='AbortError'?'zaman':'ag')})
       .then(function(j){clearTimeout(t);return j},function(e){clearTimeout(t);throw e});
   }
-  function ortakDurum(d){
+  var NEDEN={ag:'adrese ulaşılamadı: internet yok ya da Google erişimi kapalı',json:'Google beklenen yanıtı vermedi: erişim ayarı "Herkes" olmayabilir',sunucu:'betikte hata var: tablodan açılmamış olabilir',zaman:'yanıt gecikti'};
+  function ortakDurum(d,neden){
     ortak=d;
     $('kodSatir').classList.toggle('hide',!(SAYAC_URL&&(d==='kod'||!kodOku())));
     var u=$('sayacUyari');
-    if(d==='hata'){u.textContent='⚠ Ortak sayaca ulaşılamıyor. Sayılar bu telefondaki kayda göre; bağlantı gelince otomatik eşitlenir.';u.classList.remove('hide')}
+    if(d==='hata'){u.textContent='⚠ Ortak sayaca ulaşılamıyor'+(neden?' ('+(NEDEN[neden]||neden)+')':'')+'. Sayılar bu telefondaki kayda göre; bağlantı gelince otomatik eşitlenir.';u.classList.remove('hide')}
     else if(d==='kod'){u.textContent='⚠ Ortak sayaç kodu girilmemiş ya da hatalı.';u.classList.remove('hide')}
     else u.classList.add('hide');
   }
@@ -204,10 +207,10 @@ body.onayAcik main{padding-bottom:170px}
           }
           return sonraki();
         }
-        ortakDurum(j&&j.hata==='kod'?'kod':'hata');
+        ortakDurum(j&&j.hata==='kod'?'kod':'hata',j&&j.hata);
       });
     }
-    bosaltiyor=sonraki().catch(function(){ortakDurum('hata')}).then(function(){bosaltiyor=null});
+    bosaltiyor=sonraki().catch(function(e){ortakDurum('hata',e&&e.message)}).then(function(){bosaltiyor=null});
     return bosaltiyor;
   }
   function yukle(){
@@ -216,14 +219,14 @@ body.onayAcik main{padding-bottom:170px}
     return kuyrukBosalt().then(function(){
       return api({islem:'oku',kod:kodOku()});
     }).then(function(j){
-      if(!j||!j.ok){ortakDurum(j&&j.hata==='kod'?'kod':'hata');return}
+      if(!j||!j.ok){ortakDurum(j&&j.hata==='kod'?'kod':'hata',j&&j.hata);return}
       var yeni={}; Object.keys(j.sayac||{}).forEach(function(a){yeni[a]=j.sayac[a]});
       kuyrukOku().forEach(function(op){uygula(yeni,op)});   // henüz gönderilemeyenler üstüne eklenir
       var degisti=!esit(yeni,sayac);
       sayac=yeni; sayacYaz(sayac);
       ortakDurum('tamam');
       if(degisti){ (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); }
-    }).catch(function(){ortakDurum('hata')});
+    }).catch(function(e){ortakDurum('hata',e&&e.message)});
   }
   function anahtar(ad,k){
     var t=(ad+'|'+k.ogr+'|'+(k.no||k.iletisim)).toLowerCase(),h=5381,g=0;
