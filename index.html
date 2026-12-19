@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Veli SMS Bilgilendirme Sistemi</title>
-<meta name="claude:search" content="Bir Excel dosyasını tarayıcıda açan okul aracı. Her sayfa bir sınıftır; açılır menüden sınıf seçilir, öğrenci, veli ve telefon tablosu gelir. Satırlar işaretlenip veliye hazır SMS metni açılır. Veli iletişim listesi, SMS gönderici, sınıf listesi gibi de bilinir.">
+<meta name="claude:search" content="Okul Excel listesini otomatik okuyan okul aracı. Her sayfa bir sınıftır; açılır menüden sınıf seçilir, öğrenci, veli ve telefon tablosu gelir. Satırlar işaretlenip veliye hazır SMS metni açılır. Veli iletişim listesi, SMS gönderici, sınıf listesi gibi de bilinir.">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#667085;--line:#e3e7ee;--acc:#1d5fd1;--acc-ink:#fff;--warn:#b54708;--ok:#067647}
 @media (prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1a2029;--ink:#e8ecf2;--mute:#9aa4b2;--line:#2b3340;--acc:#5b9bff;--acc-ink:#0b1220;--warn:#f5a25d;--ok:#5fd39a}}
@@ -61,10 +61,8 @@ tr.sel td{background:color-mix(in srgb,var(--acc) 10%,transparent)}
   <p class="bad hide" id="sayacUyari" role="status" style="margin:0 0 10px;font-weight:600"></p>
   <section class="card">
     <h2>1 · Öğrenci-Veli listesi</h2>
-    <div class="row" style="margin-bottom:10px"><a class="btn pri" id="indir" target="_blank" rel="noopener" href="https://drive.usercontent.google.com/download?id=1n-oEDZtGokiTqG2D83QNITPuweKyMkIW&export=download&confirm=t">Listeyi indir</a></div>
-    <label class="lbl" for="dosya">Listeyi seçin</label>
-    <input type="file" id="dosya" accept=".xlsx,.xls,.csv">
-    <p class="note" id="durum"></p>
+    <p class="count" id="durum" style="margin:0 0 8px"></p>
+    <button class="pri hide" id="listeTekrar">Tekrar dene</button>
     <div class="row hide" id="kodSatir" style="margin-top:10px"><input type="text" id="kod" aria-label="Ortak sayaç kodu" placeholder="Ortak sayaç kodu" autocomplete="off" autocapitalize="off" style="flex:1 1 160px;width:auto"><button class="pri" id="kodKaydet">Kaydet</button></div>
   </section>
 
@@ -174,16 +172,37 @@ body.onayAcik main{padding-bottom:170px}
   function uygula(m,op){ if(op.islem==='ayarla') m[op.key]=op.n; else m[op.key]=(m[op.key]||0)+1; }
   function esit(a,b){var ka=Object.keys(a);if(ka.length!==Object.keys(b).length)return false;for(var i=0;i<ka.length;i++)if(a[ka[i]]!==b[ka[i]])return false;return true}
   try{ var hm=/[#&]kod=([^&]+)/.exec(location.hash); if(hm){ depoYaz(KOD_DEPO,decodeURIComponent(hm[1])); history.replaceState(null,'',location.pathname+location.search); } }catch(e){}
-  function api(p){
+  function api(p,sure){
     p._=Date.now();
     var q=Object.keys(p).map(function(a){return a+'='+encodeURIComponent(p[a])}).join('&');
-    var ac=window.AbortController?new AbortController():null, t=ac?setTimeout(function(){ac.abort()},15000):null;
+    var ac=window.AbortController?new AbortController():null, t=ac?setTimeout(function(){ac.abort()},sure||15000):null;
     return fetch(SAYAC_URL+(SAYAC_URL.indexOf('?')<0?'?':'&')+q,{signal:ac?ac.signal:undefined})
       .then(function(r){return r.json().catch(function(){throw new Error('json')})},
             function(e){throw new Error(e&&e.name==='AbortError'?'zaman':'ag')})
       .then(function(j){clearTimeout(t);return j},function(e){clearTimeout(t);throw e});
   }
-  var NEDEN={ag:'adrese ulaşılamadı: internet yok ya da Google erişimi kapalı',json:'Google beklenen yanıtı vermedi: erişim ayarı "Herkes" olmayabilir',sunucu:'betikte hata var: tablodan açılmamış olabilir',zaman:'yanıt gecikti'};
+  var NEDEN={ag:'adrese ulaşılamadı: internet yok ya da Google erişimi kapalı',json:'Google beklenen yanıtı vermedi: erişim ayarı "Herkes" olmayabilir',sunucu:'betikte hata var: tablodan açılmamış olabilir',zaman:'yanıt gecikti',format:'Drive\'daki liste Excel (.xlsx) dosyası olmalı',dosya:'Drive\'daki liste dosyasına erişilemedi: betiğe Drive izni verilmemiş olabilir ya da dosya numarası yanlış'};
+
+  // Liste Drive'daki Excel dosyasından, ortak sayaç betiği üzerinden otomatik okunur; telefona indirilmez, kaydedilmez
+  var listeYukleniyor=false;
+  function listeYukle(){
+    if(listeYukleniyor) return Promise.resolve();
+    if(!SAYAC_URL){ $('durum').textContent='Liste adresi tanımlı değil.'; return Promise.resolve(); }
+    if(!kodOku()){ ortakDurum('kod'); $('durum').textContent=''; return Promise.resolve(); }
+    listeYukleniyor=true; $('durum').textContent='Liste yükleniyor…'; $('listeTekrar').classList.add('hide');
+    return api({islem:'liste',kod:kodOku()},45000).then(function(j){
+      if(!j||!j.ok){
+        if(j&&j.hata==='kod'){ ortakDurum('kod'); $('durum').textContent=''; return; }
+        throw new Error((j&&j.hata)||'sunucu');
+      }
+      var bin=atob(j.veri), buf=new Uint8Array(bin.length);
+      for(var i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
+      oku(buf.buffer);
+    }).catch(function(e){
+      $('durum').textContent='Liste alınamadı ('+(NEDEN[e&&e.message]||(e&&e.message)||'bilinmeyen hata')+').';
+      $('listeTekrar').classList.remove('hide');
+    }).then(function(){ listeYukleniyor=false; });
+  }
   function ortakDurum(d,neden){
     ortak=d;
     $('kodSatir').classList.toggle('hide',!(SAYAC_URL&&(d==='kod'||!kodOku())));
@@ -286,9 +305,10 @@ body.onayAcik main{padding-bottom:170px}
     var sel=$('sinif'); sel.innerHTML='';
     adlar.forEach(function(a){var o=document.createElement('option');o.value=a;o.textContent=a;sel.appendChild(o)});
     ['sinifKart','mesajKart'].forEach(function(i){$(i).classList.remove('hide')});
-    $('durum').textContent='';
+    $('durum').textContent='✓ '+adlar.length+' sınıf yüklendi';
+    $('listeTekrar').classList.add('hide');
     sinifSec(adlar[0]);
-    adimGoster(2);
+    if(adim===1) adimGoster(2);
   }
 
   function sinifSec(ad){
@@ -387,29 +407,23 @@ body.onayAcik main{padding-bottom:170px}
   $('geri').addEventListener('click',function(){ if(adim>1) adimGoster(adim-1); });
   Array.prototype.forEach.call(document.querySelectorAll('.anaBtn'),function(b){ b.addEventListener('click',function(){ if(aktif) sinifSec(aktif); adimGoster(1); }) });
   $('ileri').addEventListener('click',function(){
-    if(adim===1&&!Object.keys(siniflar).length){ $('navMsg').textContent='Önce listeyi indirip seçin.'; return; }
+    if(adim===1&&!Object.keys(siniflar).length){ $('navMsg').textContent='Liste henüz yüklenmedi.'; return; }
     if(adim===4&&!secili.size){ $('navMsg').textContent='En az bir öğrenci seçin.'; return; }
     if(adim<5) adimGoster(adim+1);
   });
   adimGoster(1);
-  $('dosya').addEventListener('change',function(e){
-    var f=e.target.files[0]; if(!f) return;
-    $('durum').textContent='';
-    var r=new FileReader();
-    r.onload=function(){ try{oku(r.result)}catch(err){$('durum').textContent='Dosya okunamadı. Geçerli bir liste dosyası seçin.'} };
-    r.onerror=function(){$('durum').textContent='Dosya okunamadı.'};
-    r.readAsArrayBuffer(f);
-  });
+  $('listeTekrar').addEventListener('click',listeYukle);
   $('sinif').addEventListener('change',function(){sinifSec($('sinif').value)});
   $('ozel').addEventListener('input',yenile);
   $('yontem').addEventListener('change',yenile);
   $('sifirla').addEventListener('click',function(){
-    var ortakMi=!!(SAYAC_URL&&kodOku());
+    var ortakMi=!!(SAYAC_URL&&kodOku()), parola='';
+    if(ortakMi){ parola=prompt('Sayaçları sıfırlamak için parolayı girin:'); if(parola===null||parola==='') return; }
     if(!confirm(ortakMi?'Ortak sayaç TÜM öğretmenler için sıfırlanacak. Emin misiniz?':'Tüm öğrencilerin SMS sayaçları sıfırlansın mı?')) return;
     function yerel(){ sayac={}; sayacYaz(sayac); kuyrukYaz([]); (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); }
     if(!ortakMi){ yerel(); return; }
-    api({islem:'sifirla',kod:kodOku(),rid:rastgele()}).then(function(j){
-      if(j&&j.ok) yerel(); else alert('Ortak sayaç sıfırlanamadı.');
+    api({islem:'sifirla',kod:kodOku(),parola:parola,rid:rastgele()}).then(function(j){
+      if(j&&j.ok) yerel(); else if(j&&j.hata==='parola') alert('Parola yanlış.'); else alert('Ortak sayaç sıfırlanamadı.');
     }).catch(function(){ alert('Ortak sayaç sıfırlanamadı: bağlantı yok.'); });
   });
   $('hepsi').addEventListener('change',function(){
@@ -447,10 +461,10 @@ body.onayAcik main{padding-bottom:170px}
   $('sirada').addEventListener('click',siradaki);
   $('kodKaydet').addEventListener('click',function(){
     var v=$('kod').value.trim(); if(!v) return;
-    depoYaz(KOD_DEPO,v); yukle().then(function(){ if(ortak==='tamam') $('kod').value=''; });
+    depoYaz(KOD_DEPO,v); yukle().then(function(){ if(ortak==='tamam'){ $('kod').value=''; if(!Object.keys(siniflar).length) listeYukle(); } });
   });
   setInterval(function(){ if(document.visibilityState==='visible'&&adim>=4&&aktif) yukle(); },25000);
-  if(SAYAC_URL) yukle();
+  yukle(); listeYukle();
 })();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
