@@ -63,6 +63,8 @@ tr.sel td{background:color-mix(in srgb,var(--acc) 10%,transparent)}
     <h2>1 · Öğrenci-Veli listesi</h2>
     <p class="count" id="durum" style="margin:0 0 8px"></p>
     <button class="pri hide" id="listeTekrar">Tekrar dene</button>
+    <button class="pri" id="uyariBtn" disabled style="width:100%;margin-top:6px">Üç ve Daha Fazla Uyarılan Öğrenci Listesi</button>
+    <div id="uyariListe" class="hide" style="margin-top:10px"></div>
     <div class="row hide" id="kodSatir" style="margin-top:10px"><input type="text" id="kod" aria-label="Ortak sayaç kodu" placeholder="Ortak sayaç kodu" autocomplete="off" autocapitalize="off" style="flex:1 1 160px;width:auto"><button class="pri" id="kodKaydet">Kaydet</button></div>
   </section>
 
@@ -244,7 +246,7 @@ body.onayAcik main{padding-bottom:170px}
       var degisti=!esit(yeni,sayac);
       sayac=yeni; sayacYaz(sayac);
       ortakDurum('tamam');
-      if(degisti){ (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); }
+      if(degisti){ (siniflar[aktif]||[]).forEach(rozetGuncelle); yenile(); if(!$('uyariListe').classList.contains('hide')) uyariCiz(); }
     }).catch(function(e){ortakDurum('hata',e&&e.message)});
   }
   function anahtar(ad,k){
@@ -272,6 +274,34 @@ body.onayAcik main{padding-bottom:170px}
     s=String(s||'').trim().replace(/\s+/g,' ');
     if(!s||s!==s.toLocaleUpperCase('tr')||s===s.toLocaleLowerCase('tr')) return s;
     return s.split(' ').map(function(w){return w.charAt(0).toLocaleUpperCase('tr')+w.slice(1).toLocaleLowerCase('tr')}).join(' ');
+  }
+
+  // 3 ve daha fazla uyarılan öğrenciler: sayaçta yalnızca kodlar durur, adlar yüklü Excel listesinden eşleştirilir
+  function uyariListesi(){
+    var sonuc=[];
+    Object.keys(siniflar).forEach(function(ad){
+      (siniflar[ad]||[]).forEach(function(k){
+        k.key=k.key||anahtar(ad,k);
+        var n=say_(k); if(n>=3) sonuc.push({ogr:k.ogr,sinif:ad,n:n});
+      });
+    });
+    function tr(a,b){return String(a).localeCompare(String(b),'tr')}
+    sonuc.sort(function(a,b){return b.n-a.n||tr(a.sinif,b.sinif)||tr(a.ogr,b.ogr)});
+    return sonuc;
+  }
+  function uyariCiz(){
+    var kap=$('uyariListe'); kap.innerHTML='';
+    var l=uyariListesi();
+    var b=document.createElement('div'); b.className='count'; b.style.margin='4px 0';
+    b.textContent=l.length?(l.length+' öğrenci'):'3 ve daha fazla uyarılan öğrenci yok.';
+    kap.appendChild(b);
+    l.forEach(function(x){
+      var it=document.createElement('div'); it.className='item';
+      var sol=document.createElement('div'); sol.appendChild(document.createTextNode(x.ogr));
+      var sm=document.createElement('small'); sm.textContent=x.sinif+' sınıfı'; sol.appendChild(sm);
+      var sag=document.createElement('span'); sag.style.cssText='font-weight:700;color:var(--warn);white-space:nowrap'; sag.textContent=x.n+' uyarı';
+      it.appendChild(sol); it.appendChild(sag); kap.appendChild(it);
+    });
   }
   function rozetGuncelle(k){
     if(!k.rozetEl) return;
@@ -308,7 +338,7 @@ body.onayAcik main{padding-bottom:170px}
     $('durum').textContent='✓ '+adlar.length+' sınıf yüklendi';
     $('listeTekrar').classList.add('hide');
     sinifSec(adlar[0]);
-    if(adim===1) adimGoster(2);
+    $('uyariBtn').disabled=false;
   }
 
   function sinifSec(ad){
@@ -413,6 +443,12 @@ body.onayAcik main{padding-bottom:170px}
   });
   adimGoster(1);
   $('listeTekrar').addEventListener('click',listeYukle);
+  $('uyariBtn').addEventListener('click',function(){
+    var kap=$('uyariListe');
+    if(!kap.classList.contains('hide')){ kap.classList.add('hide'); return; }
+    kap.classList.remove('hide'); kap.textContent='Yükleniyor…';
+    yukle().then(uyariCiz);
+  });
   $('sinif').addEventListener('change',function(){sinifSec($('sinif').value)});
   $('ozel').addEventListener('input',yenile);
   $('yontem').addEventListener('change',yenile);
